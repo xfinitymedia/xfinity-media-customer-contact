@@ -8,3 +8,4 @@ button.link{width:auto;margin:12px 0 0;padding:4px 0;background:none;color:#4b55
 input,textarea,select{font-size:16px}
 .status p{margin:0;color:inherit}.status p+p{margin-top:6px}
 @media(max-width:600px){.brand{width:min(100%,240px);height:92px;margin-bottom:14px}h1{font-size:26px}}
+label.consent{display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:14px;line-height:1.45;font-weight:400;color:#4b5259;cursor:pointer}label.consent input{width:20px;height:20px;min-width:20px;margin:2px 0 0;padding:0;flex:none}

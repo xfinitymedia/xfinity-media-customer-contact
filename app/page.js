@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import {validateContact,validateStep,failureStatus,keepOpenText,portalUrl,STEPS} from './intakeMessages';
+import {validateContact,validateStep,failureStatus,keepOpenText,portalUrl,STEPS,SMS_CONSENT_TEXT} from './intakeMessages';
 
 const SUPABASE_URL = 'https://tewiyvnftjowcplnhdce.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6TK07QQyLZWGGj1ZZpbkvg_mTXGheF2';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ['pdf','png','jpg','jpeg','webp','svg','ai','eps','zip'];
-const EMPTY = { name:'', contact_name:'', email:'', phone:'', address:'', website:'' };
+const EMPTY = { name:'', contact_name:'', email:'', phone:'', sms_updates:false, address:'', website:'' };
 
 function fileKey(file) {
   return `${file.name}-${file.size}-${file.lastModified}`;
@@ -19,6 +19,8 @@ function cleanPayload(values) {
     contact_name: String(values.contact_name || '').trim() || null,
     email: String(values.email || '').trim().toLowerCase() || null,
     phone: String(values.phone || '').trim() || null,
+    // Only asked once a phone number is typed; unticked unless the customer ticks it.
+    sms_updates: String(values.phone || '').trim() ? (values.sms_updates ? 'true' : 'false') : null,
     address: String(values.address || '').trim() || null,
     website: String(values.website || '')
   };
@@ -164,7 +166,13 @@ export default function Page() {
             <input id="contact_name" value={values.contact_name} onChange={(e)=>setField('contact_name', e.target.value)} maxLength="150" autoComplete="name" enterKeyHint="next" placeholder="Main contact" />
           </>}
           {current.id === 'email' && input({ type:'email', maxLength:200, autoComplete:'email', inputMode:'email', autoCapitalize:'none', spellCheck:false, enterKeyHint:'next', placeholder:'name@company.ca' })}
-          {current.id === 'phone' && input({ type:'tel', maxLength:60, autoComplete:'tel', inputMode:'tel', enterKeyHint:'next', placeholder:'604-555-0123' })}
+          {current.id === 'phone' && <>
+            {input({ type:'tel', maxLength:60, autoComplete:'tel', inputMode:'tel', enterKeyHint:'next', placeholder:'604-555-0123' })}
+            {String(values.phone || '').trim() && <label className="consent" htmlFor="sms_updates">
+              <input id="sms_updates" type="checkbox" checked={values.sms_updates} onChange={(e)=>setField('sms_updates', e.target.checked)} />
+              <span>{SMS_CONSENT_TEXT}</span>
+            </label>}
+          </>}
           {current.id === 'address' && <textarea ref={field} id="address" value={values.address} onChange={(e)=>setField('address', e.target.value)} maxLength="300" autoComplete="street-address" placeholder="Street, city, province, postal code" />}
           {current.id === 'files' && <div className="upload-field">
             <input ref={field} id="files" name="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.svg,.ai,.eps,.zip" onChange={(e)=>{ addFiles(e.target.files); e.target.value=''; }} />

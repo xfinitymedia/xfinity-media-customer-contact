@@ -23,12 +23,14 @@ export function failureStatus(result){
  if(!result)return {ok:false,message:unconfirmedText,restart:false};
  return {ok:false,message:result.code&&typeof result.error==='string'?result.error:saveFailedText,restart:result.code==='SESSION_INVALID'||result.code==='FORM_INVALID'};
 }
+// Shown under the phone number; the same words are stored with the customer's answer.
+export const SMS_CONSENT_TEXT='Yes, text me order updates from Xfinity Media (artwork to approve, reminders, pickup). Msg & data rates may apply. Reply STOP anytime to opt out.';
 // One question per screen. Name and email are required;
 // everything else can be skipped and added later in the portal.
 export const STEPS=[
  {id:'name',title:'What’s your name?',help:'Your own name, or your business name if this is for a company.'},
  {id:'email',title:'What’s your email?',help:'We’ll send your quotes, mockups and invoices here.'},
- {id:'phone',title:'What’s your phone number?',help:'So we can text you when your order is ready.',optional:true},
+ {id:'phone',title:'What’s your phone number?',help:'Optional. So we can reach you about your order.',optional:true},
  {id:'address',title:'What’s your address?',help:'Optional. Only needed for delivery or invoices.',optional:true},
  {id:'files',title:'Have artwork or files to send?',help:'Optional. Add logos, designs or reference photos now, or later from your portal.',optional:true}
 ];

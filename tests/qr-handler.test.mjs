@@ -78,3 +78,12 @@ test('duplicates retry safely against already uploaded objects',async()=>{
  for(let i=0;i<2;i++)assert.equal((await f.handler(request({files:[photo,photo]}))).status,200);
  const commits=f.calls.filter(c=>c.name==='commit_qr_intake');assert.equal(commits.length,2);assert.deepEqual(commits[0].args.p_files,commits[1].args.p_files);assert.equal(commits[0].args.p_files.length,1);
 });
+test('order-update text answer travels with a phone number only',async()=>{
+ const yes=fixture();await yes.handler(request({fields:{phone:'6045550100',sms_updates:'true'}}));
+ const saved=yes.calls.find(c=>c.name==='commit_qr_intake').args.p_contact;
+ assert.equal(saved.sms_updates,'true');assert.match(saved.sms_consent_text,/Reply STOP/);
+ const noPhone=fixture();await noPhone.handler(request({fields:{sms_updates:'true'}}));
+ assert.equal(noPhone.calls.find(c=>c.name==='commit_qr_intake').args.p_contact.sms_updates,undefined);
+ const junk=fixture();await junk.handler(request({fields:{phone:'6045550100',sms_updates:'yes please'}}));
+ assert.equal(junk.calls.find(c=>c.name==='commit_qr_intake').args.p_contact.sms_updates,undefined);
+});
