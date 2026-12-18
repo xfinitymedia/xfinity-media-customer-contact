@@ -1,60 +1,100 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import {validateContact,failureStatus,keepOpenText} from './intakeMessages';
+import { useEffect, useRef, useState } from 'react';
+import {validateContact,validateStep,failureStatus,keepOpenText,portalUrl,STEPS} from './intakeMessages';
 
 const SUPABASE_URL = 'https://tewiyvnftjowcplnhdce.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6TK07QQyLZWGGj1ZZpbkvg_mTXGheF2';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ['pdf','png','jpg','jpeg','webp','svg','ai','eps','zip'];
+const EMPTY = { name:'', contact_name:'', email:'', phone:'', address:'', website:'' };
 
 function fileKey(file) {
   return `${file.name}-${file.size}-${file.lastModified}`;
 }
 
+function cleanPayload(values) {
+  return {
+    name: String(values.name || '').trim(),
+    contact_name: String(values.contact_name || '').trim() || null,
+    email: String(values.email || '').trim().toLowerCase() || null,
+    phone: String(values.phone || '').trim() || null,
+    address: String(values.address || '').trim() || null,
+    website: String(values.website || '')
+  };
+}
+
 export default function Page() {
   const submission = useRef(null);
+  const field = useRef(null);
+  const [values, setValues] = useState(EMPTY);
+  const [step, setStep] = useState(0);
+  const [noEmail, setNoEmail] = useState(false);
   const [status, setStatus] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState([]);
   const [fileNotes, setFileNotes] = useState({});
 
+  const current = STEPS[step];
+  const last = step === STEPS.length - 1;
+  const left = STEPS.length - step - 1;
+
+  // Put the cursor (and the phone keyboard) straight into each new question.
+  useEffect(() => { field.current?.focus?.(); }, [step]);
+
+  function setField(key, value) {
+    setValues((now) => ({ ...now, [key]: value }));
+  }
+
   function addFiles(selectedFiles) {
     const incoming = Array.from(selectedFiles || []);
-    setFiles((current) => {
-      const existing = new Set(current.map(fileKey));
-      return [...current, ...incoming.filter((file) => !existing.has(fileKey(file)))];
+    setFiles((now) => {
+      const existing = new Set(now.map(fileKey));
+      return [...now, ...incoming.filter((file) => !existing.has(fileKey(file)))];
     });
   }
 
   function removeFile(key) {
-    setFiles((current) => current.filter((file) => fileKey(file) !== key));
-    setFileNotes((current) => {
-      const next = { ...current };
+    setFiles((now) => now.filter((file) => fileKey(file) !== key));
+    setFileNotes((now) => {
+      const next = { ...now };
       delete next[key];
       return next;
     });
   }
 
   function updateFileNote(key, value) {
-    setFileNotes((current) => ({ ...current, [key]: value }));
+    setFileNotes((now) => ({ ...now, [key]: value }));
+  }
+
+  function next(event) {
+    event.preventDefault();
+    if (submitting) return;
+    const problem = validateStep(current.id, cleanPayload(values), { noEmail });
+    if (problem) return setStatus({ ok:false, message:problem, restart:true });
+    setStatus(null);
+    if (last) return void handleSubmit(event);
+    setStep((now) => Math.min(now + 1, STEPS.length - 1));
+  }
+
+  function skipEmail() {
+    setNoEmail(true);
+    setField('email', '');
+    setStatus(null);
+    setStep((now) => now + 1);
+  }
+
+  function back() {
+    if (submitting) return;
+    setStatus(null);
+    setStep((now) => Math.max(now - 1, 0));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
     setStatus(null);
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const payload = {
-
-      name: String(data.get('name') || '').trim(),
-      contact_name: String(data.get('contact_name') || '').trim() || null,
-      email: String(data.get('email') || '').trim().toLowerCase() || null,
-      phone: String(data.get('phone') || '').trim() || null,
-      address: String(data.get('address') || '').trim() || null,
-      website: String(data.get('website') || '')
-    };
+    const payload = cleanPayload(values);
 
     const validation=validateContact(payload,files,fileNotes);
     if(validation)return setStatus({ok:false,message:validation});
@@ -78,11 +118,19 @@ export default function Page() {
       if (!response.ok || !result.ok) throw {intakeStatus:failureStatus(result)};
       submission.current = null;
 
-      form.reset();
       const uploadedCount = files.length;
+      const portal = portalUrl(result.portal_token);
+      setValues(EMPTY);
       setFiles([]);
       setFileNotes({});
-      setStatus({ ok:true, message:uploadedCount ? `Thank you — your contact details and ${uploadedCount} file${uploadedCount === 1 ? '' : 's'} have been submitted.` : 'Thank you — your contact details have been submitted.' });
+      setStep(0);
+      setNoEmail(false);
+      if (portal) {
+        setStatus({ ok:true, done:true, portal, message:'Thank you! Opening your customer portal…' });
+        window.location.assign(portal);
+        return;
+      }
+      setStatus({ ok:true, done:true, message:uploadedCount ? `Thank you — your contact details and ${uploadedCount} file${uploadedCount === 1 ? '' : 's'} have been submitted.` : 'Thank you — your contact details have been submitted.' });
     } catch (error) {
       setStatus(error.intakeStatus || failureStatus(null));
     } finally {
@@ -90,54 +138,80 @@ export default function Page() {
     }
   }
 
+  if (status?.done) {
+    return (
+      <main className="wrap">
+        <div className="brand"><div className="mark" aria-hidden="true"/><div className="brandtext">Xfinity Media</div></div>
+        <section className="card done" role="status" aria-live="polite">
+          <h1>You’re all set</h1>
+          <p>{status.message}</p>
+          {status.portal
+            ? <a className="button" href={status.portal}>Open my portal</a>
+            : <button type="button" onClick={() => setStatus(null)}>Start again</button>}
+        </section>
+      </main>
+    );
+  }
+
+  const input = (props) => <input ref={field} id={current.id} value={values[current.id]} onChange={(e)=>setField(current.id, e.target.value)} {...props} />;
+
   return (
     <main className="wrap">
       <div className="brand"><div className="mark" aria-hidden="true"/><div className="brandtext">Xfinity Media</div></div>
       <section className="card">
-        <h1>Share your contact details</h1>
-        <p>Fill this out once and our team will have your information ready for quotes, orders and invoices. You can also send us artwork or other order files.</p>
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="grid">
-            <div className="full"><label htmlFor="name">Customer / Company Name *</label><input id="name" name="name" maxLength="150" required autoComplete="organization" placeholder="Your name or business name" /></div>
-            <div><label htmlFor="contact_name">Contact Name</label><input id="contact_name" name="contact_name" maxLength="150" autoComplete="name" placeholder="Main contact" /></div>
-            <div><label htmlFor="phone">Phone</label><input id="phone" name="phone" maxLength="60" autoComplete="tel" inputMode="tel" placeholder="604-555-0123" /></div>
-            <div className="full"><label htmlFor="email">Email</label><input id="email" name="email" maxLength="200" type="email" autoComplete="email" placeholder="name@company.ca" /><div className="hint">Please provide at least an email address or phone number.</div></div>
-            <div className="full"><label htmlFor="address">Address</label><textarea id="address" name="address" maxLength="300" autoComplete="street-address" placeholder="Street, city, province, postal code" /></div>
-            <div className="full upload-field">
-              <label htmlFor="files">Upload Artwork / Files</label>
-              <input id="files" name="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.svg,.ai,.eps,.zip" onChange={(e)=>{ addFiles(e.target.files); e.target.value=''; }} />
-              <div className="hint">Optional. Select multiple files at once, or choose files again to add more. PDF, PNG, JPG, WEBP, SVG, AI, EPS or ZIP. Up to 10 files, totalling 25 MB or less.</div>
-              {files.length > 0 && (
-                <div className="selected-files">
-                  <div className="selected-files-header">{files.length} file{files.length === 1 ? '' : 's'} selected</div>
-                  <div className="file-list">
-                    {files.map((file)=>{
-                      const key = fileKey(file);
-                      return (
-                        <div key={key} className="file-row">
-                          <div className="file-row-top">
-                            <div className="file-info"><strong>{file.name}</strong><span>{(file.size/1024/1024).toFixed(1)} MB</span></div>
-                            <button type="button" className="remove-file" onClick={()=>removeFile(key)}>Remove</button>
-                          </div>
-                          <div className="file-note-wrap">
-                            <label htmlFor={`note-${key}`}>Notes for this file</label>
-                            <textarea id={`note-${key}`} className="file-note" maxLength="500" value={fileNotes[key] || ''} onChange={(e)=>updateFileNote(key, e.target.value)} placeholder="Optional — add any instructions or details about this attachment" />
-                          </div>
+        <div className="progress" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+          <div className="progress-text"><span>Step {step + 1} of {STEPS.length}</span><span>{left ? `${left} step${left === 1 ? '' : 's'} left` : 'Last step'}</span></div>
+          <div className="progress-bar"><div style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
+        </div>
+        <form onSubmit={next} noValidate>
+          <h1><label htmlFor={current.id}>{current.title}</label></h1>
+          <p>{current.help}</p>
+
+          {current.id === 'name' && <>
+            {input({ maxLength:150, required:true, autoComplete:'name', enterKeyHint:'next', placeholder:'Your name or business name' })}
+            <label className="sub" htmlFor="contact_name">Contact person <span>(optional, if this is for a business)</span></label>
+            <input id="contact_name" value={values.contact_name} onChange={(e)=>setField('contact_name', e.target.value)} maxLength="150" autoComplete="name" enterKeyHint="next" placeholder="Main contact" />
+          </>}
+          {current.id === 'email' && input({ type:'email', maxLength:200, autoComplete:'email', inputMode:'email', autoCapitalize:'none', spellCheck:false, enterKeyHint:'next', placeholder:'name@company.ca' })}
+          {current.id === 'phone' && input({ type:'tel', maxLength:60, autoComplete:'tel', inputMode:'tel', enterKeyHint:'next', placeholder:'604-555-0123' })}
+          {current.id === 'address' && <textarea ref={field} id="address" value={values.address} onChange={(e)=>setField('address', e.target.value)} maxLength="300" autoComplete="street-address" placeholder="Street, city, province, postal code" />}
+          {current.id === 'files' && <div className="upload-field">
+            <input ref={field} id="files" name="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.svg,.ai,.eps,.zip" onChange={(e)=>{ addFiles(e.target.files); e.target.value=''; }} />
+            <div className="hint">PDF, PNG, JPG, WEBP, SVG, AI, EPS or ZIP. Up to 10 files, totalling 25 MB or less. You can also add files later in your portal.</div>
+            {files.length > 0 && (
+              <div className="selected-files">
+                <div className="selected-files-header">{files.length} file{files.length === 1 ? '' : 's'} selected</div>
+                <div className="file-list">
+                  {files.map((file)=>{
+                    const key = fileKey(file);
+                    return (
+                      <div key={key} className="file-row">
+                        <div className="file-row-top">
+                          <div className="file-info"><strong>{file.name}</strong><span>{(file.size/1024/1024).toFixed(1)} MB</span></div>
+                          <button type="button" className="remove-file" onClick={()=>removeFile(key)}>Remove</button>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div className="file-note-wrap">
+                          <label htmlFor={`note-${key}`}>Notes for this file</label>
+                          <textarea id={`note-${key}`} className="file-note" maxLength="500" value={fileNotes[key] || ''} onChange={(e)=>updateFileNote(key, e.target.value)} placeholder="Optional — add any instructions or details about this attachment" />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-            <div className="hidden" aria-hidden="true"><label htmlFor="website">Website</label><input id="website" name="website" tabIndex="-1" autoComplete="off" /></div>
-          </div>
-          <button type="submit" disabled={submitting}>{submitting ? 'Submitting…' : files.length ? `Submit Contact Details & ${files.length} File${files.length === 1 ? '' : 's'}` : 'Submit Contact Details'}</button>
+              </div>
+            )}
+          </div>}
+          <div className="hidden" aria-hidden="true"><label htmlFor="website">Website</label><input id="website" name="website" tabIndex="-1" autoComplete="off" value={values.website} onChange={(e)=>setField('website', e.target.value)} /></div>
+
+          {current.id === 'email' && <button type="button" className="link" onClick={skipEmail} disabled={submitting}>I don’t have email</button>}
           {status && <div className={`status ${status.ok ? 'ok' : 'err'}`} role="status" aria-live="polite"><p>{status.message}</p>{!status.ok&&!status.restart&&<p>{keepOpenText}</p>}</div>}
+          <div className="actions">
+            {step > 0 && <button type="button" className="back" onClick={back} disabled={submitting}>Back</button>}
+            <button type="submit" disabled={submitting}>{submitting ? 'Submitting…' : last ? (files.length ? `Finish & upload ${files.length} file${files.length === 1 ? '' : 's'}` : 'Finish') : (current.optional && !(current.id === 'phone' && noEmail) && !String(values[current.id] || '').trim() ? 'Skip' : 'Next')}</button>
+          </div>
         </form>
       </section>
       <div className="fine">Your information and uploaded files are sent securely to Xfinity Media and are not displayed publicly.</div>
     </main>
   );
 }
-

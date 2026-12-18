@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {qrIntakeHandler} from '../supabase/functions/qr-customer-intake/handler.ts';
 const origin='https://xfinity-media-customer-contact.vercel.app';
 const id='12345678-1234-4567-8901-123456789012',token='a'.repeat(64);
-function fixture({gate={allowed:true,submitted:false},fail='',duplicate=false}={}){
+function fixture({gate={allowed:true,submitted:false},fail='',duplicate=false,portal=null}={}){
  const calls=[];
- const client={rpc:async(name,args)=>{calls.push({name,args});if(name===fail)return {error:{code:'TEST'}};return {data:name==='reserve_qr_intake'?gate:name==='customer_intake_link_state'?{valid:true}:id};},storage:{from(bucket){return {upload:async(path,bytes,options)=>{calls.push({name:'upload',bucket,path,bytes,options});return {error:fail==='upload'?{statusCode:'500'}:duplicate?{statusCode:'409'}:null};}}}}};
+ const client={rpc:async(name,args)=>{calls.push({name,args});if(name===fail)return {error:{code:'TEST'}};return {data:name==='reserve_qr_intake'?gate:name==='customer_intake_link_state'?{valid:true}:name==='customer_intake_portal_access'?(portal?{token:portal}:null):id};},storage:{from(bucket){return {upload:async(path,bytes,options)=>{calls.push({name:'upload',bucket,path,bytes,options});return {error:fail==='upload'?{statusCode:'500'}:duplicate?{statusCode:'409'}:null};}}}}};
  return {calls,handler:qrIntakeHandler(client,'test-only-rate-secret')};
 }
 function request({fields={},files=[],method='POST',site=origin,type,declared}={}){
@@ -17,7 +17,7 @@ function request({fields={},files=[],method='POST',site=origin,type,declared}={}
 }
 test('contact-only uses existing reservation + atomic commit and returns no private data',async()=>{
  const f=fixture(),r=await f.handler(request());assert.equal(r.status,200);assert.equal(JSON.stringify(await r.json()),JSON.stringify({ok:true}));
- assert.deepEqual(f.calls.map(c=>c.name),['reserve_qr_intake','customer_intake_link_state','commit_qr_intake','finish_qr_intake']);
+ assert.deepEqual(f.calls.map(c=>c.name),['reserve_qr_intake','customer_intake_link_state','commit_qr_intake','customer_intake_portal_access','finish_qr_intake']);
  assert.equal(f.calls[0].args.p_ip_hash.length,64);assert.notEqual(f.calls[0].args.p_ip_hash,'192.0.2.1');
  assert.equal(f.calls[2].args.p_files.length,0);
 });
@@ -30,7 +30,12 @@ test('multiple files retain private paths, notes and a single atomic commit',asy
  assert.equal(saved.args.p_files[0].notes,'File note');assert.ok(saved.args.p_files.every(x=>x.storage_path.startsWith(id+'/')));
  assert.ok(f.calls.filter(c=>c.name==='upload').every(x=>x.options.upsert===false&&x.bucket==='customer-uploads'));
 });
-test('successful replay returns success without upload or repeat commit',async()=>{const f=fixture({gate:{allowed:true,submitted:true}});assert.equal((await f.handler(request())).status,200);assert.equal(f.calls.length,1);});
+test('successful replay returns success without upload or repeat commit',async()=>{const f=fixture({gate:{allowed:true,submitted:true}});assert.equal((await f.handler(request())).status,200);assert.deepEqual(f.calls.map(c=>c.name),['reserve_qr_intake','customer_intake_portal_access']);});
+test('saved submission returns only its own portal token for the redirect',async()=>{
+ const portal='b'.repeat(64),f=fixture({portal});const r=await f.handler(request());assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,portal_token:portal});
+ const access=f.calls.find(c=>c.name==='customer_intake_portal_access');assert.deepEqual(access.args,{p_token:token,p_submission_id:id});
+});
+test('portal lookup failure still reports the saved submission without a token',async()=>{const f=fixture({fail:'customer_intake_portal_access'});const r=await f.handler(request());assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true});});
 for(const [reason,status] of [['busy',409],['limited',429],['invalid',403],['expired',403]])test(reason+' gate stops all writes',async()=>{const f=fixture({gate:{allowed:false,reason}});assert.equal((await f.handler(request())).status,status);assert.equal(f.calls.length,1);});
 for(const [label,options] of [
  ['foreign origin',{site:'https://evil.invalid'}],['missing origin',{site:''}],['wrong method',{method:'GET'}],['wrong content type',{type:'application/json'}],

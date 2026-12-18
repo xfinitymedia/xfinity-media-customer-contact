@@ -1,6 +1,13 @@
 import {problem,publicError,saveProblem} from './errors.ts';
 import {readIntakeForm,parseIntake} from './validation.ts';
 const ORIGIN='https://xfinity-media-customer-contact.vercel.app';
+const PORTAL_TOKEN=/^[a-f0-9]{64}$/;
+/** The submitter's own browser holds the one-off form token, so only it can open
+ * the intake-scoped portal link (that submission and its files, nothing older). */
+async function portalToken(client:any,token:string,id:string){
+ try{const portal=await client.rpc('customer_intake_portal_access',{p_token:token,p_submission_id:id});return !portal.error&&PORTAL_TOKEN.test(portal.data?.token||'')?portal.data.token:null;}
+ catch{return null;}
+}
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
 export function qrIntakeHandler(client:any,rateSecret:string) {
  return async(request:Request)=>{
@@ -29,11 +36,12 @@ export function qrIntakeHandler(client:any,rateSecret:string) {
     const code=reason==='busy'?'PROCESSING':reason==='limited'?(gate.data?.limit_type==='capacity'?'SERVICE_LIMIT':'ATTEMPT_LIMIT'):'SESSION_INVALID';
     return json(reason==='busy'?409:reason==='limited'?429:403,publicError(problem(code)));
    }
-   if(gate.data.submitted)return json(200,{ok:true});
+   const done=async()=>{const portal=await portalToken(client,token,id);return json(200,portal?{ok:true,portal_token:portal}:{ok:true});};
+   if(gate.data.submitted)return await done();
    reserved={id,token};
    const state=await client.rpc('customer_intake_link_state',{p_token:token,p_submission_id:id});
    if(state.error||!state.data?.valid)throw problem(state.error?'SAVE_FAILED':'SESSION_INVALID');
-   if(state.data.submitted)return json(200,{ok:true});
+   if(state.data.submitted)return await done();
    const entries=[];
    const selectedFiles=new Set<string>();
    const usedPaths=new Set<string>();
@@ -57,8 +65,8 @@ export function qrIntakeHandler(client:any,rateSecret:string) {
    }
    const saved=await client.rpc('commit_qr_intake',{p_token:token,p_submission_id:id,p_contact:contact,p_files:entries});
    if(saved.error){console.error('qr-intake commit failed',saved.error.code);throw saveProblem(saved.error);}
-   // Do not return customer data, staff credentials or portal capabilities.
-   return json(200,{ok:true});
+   // No customer data or staff credentials: only this submission's portal token.
+   return await done();
   } catch(error){return json(400,publicError(error));}
   finally {
    if(reserved){try{await client.rpc('finish_qr_intake',{p_submission_id:reserved.id,p_token:reserved.token});}catch{console.error('qr-intake lease release failed');}}

@@ -23,3 +23,24 @@ export function failureStatus(result){
  if(!result)return {ok:false,message:unconfirmedText,restart:false};
  return {ok:false,message:result.code&&typeof result.error==='string'?result.error:saveFailedText,restart:result.code==='SESSION_INVALID'||result.code==='FORM_INVALID'};
 }
+// One question per screen. Name and a way to reach the customer are required;
+// everything else can be skipped and added later in the portal.
+export const STEPS=[
+ {id:'name',title:'What’s your name?',help:'Your own name, or your business name if this is for a company.'},
+ {id:'email',title:'What’s your email?',help:'We’ll send your quotes, mockups and invoices here.'},
+ {id:'phone',title:'What’s your phone number?',help:'So we can text you when your order is ready.',optional:true},
+ {id:'address',title:'What’s your address?',help:'Optional. Only needed for delivery or invoices.',optional:true},
+ {id:'files',title:'Have artwork or files to send?',help:'Optional. Add logos, designs or reference photos now, or later from your portal.',optional:true}
+];
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function validateStep(step,payload,{noEmail=false}={}){
+ if(step==='name'&&!payload.name)return 'Please enter your name or company name.';
+ if(step==='name'&&payload.name.length>150)return 'Your customer or company name is too long. Please shorten it to 150 characters.';
+ if(step==='email'&&!payload.email&&!noEmail)return 'Please enter your email address, or tap “I don’t have email” to use your phone number instead.';
+ if(step==='email'&&payload.email&&!EMAIL.test(payload.email))return 'Please check your email address. It should look like name@example.com.';
+ if(step==='phone'&&!payload.email&&!payload.phone)return 'Please enter your phone number so we can contact you.';
+ if(step==='phone'&&payload.phone&&payload.phone.replace(/\D/g,'').length<7)return 'Please check your phone number.';
+ return null;
+}
+const APP_PORTAL='https://app.xfinitymedia.ca/portal#access=';
+export function portalUrl(token){return typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?APP_PORTAL+token:null;}
