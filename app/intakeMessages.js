@@ -4,7 +4,7 @@ export const saveFailedText='We couldn’t save your submission because of a sys
 const allowed=['pdf','png','jpg','jpeg','webp','svg','ai','eps','zip'];
 export function validateContact(payload,files,fileNotes={}){
  if(!payload.name)return 'Please enter your name or company name.';
- if(!payload.email&&!payload.phone)return 'Please provide an email address or phone number so we can contact you.';
+ if(!payload.email)return 'Please enter your email address.';
  const fields=[['name','customer or company name',150],['contact_name','contact name',150],['email','email address',200],['phone','phone number',60],['address','address',300]];
  for(const [key,label,limit] of fields)if(String(payload[key]||'').length>limit)return `Your ${label} is too long. Please shorten it to ${limit} characters.`;
  if(payload.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email))return 'Please check your email address. It should look like name@example.com.';
@@ -23,3 +23,23 @@ export function failureStatus(result){
  if(!result)return {ok:false,message:unconfirmedText,restart:false};
  return {ok:false,message:result.code&&typeof result.error==='string'?result.error:saveFailedText,restart:result.code==='SESSION_INVALID'||result.code==='FORM_INVALID'};
 }
+// One question per screen. Name and email are required;
+// everything else can be skipped and added later in the portal.
+export const STEPS=[
+ {id:'name',title:'What’s your name?',help:'Your own name, or your business name if this is for a company.'},
+ {id:'email',title:'What’s your email?',help:'We’ll send your quotes, mockups and invoices here.'},
+ {id:'phone',title:'What’s your phone number?',help:'So we can text you when your order is ready.',optional:true},
+ {id:'address',title:'What’s your address?',help:'Optional. Only needed for delivery or invoices.',optional:true},
+ {id:'files',title:'Have artwork or files to send?',help:'Optional. Add logos, designs or reference photos now, or later from your portal.',optional:true}
+];
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function validateStep(step,payload){
+ if(step==='name'&&!payload.name)return 'Please enter your name or company name.';
+ if(step==='name'&&payload.name.length>150)return 'Your customer or company name is too long. Please shorten it to 150 characters.';
+ if(step==='email'&&!payload.email)return 'Please enter your email address so we can send your quotes and portal link.';
+ if(step==='email'&&payload.email&&!EMAIL.test(payload.email))return 'Please check your email address. It should look like name@example.com.';
+ if(step==='phone'&&payload.phone&&payload.phone.replace(/\D/g,'').length<7)return 'Please check your phone number.';
+ return null;
+}
+const APP_PORTAL='https://app.xfinitymedia.ca/portal#access=';
+export function portalUrl(token){return typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?APP_PORTAL+token:null;}
