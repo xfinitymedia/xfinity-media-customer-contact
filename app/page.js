@@ -29,7 +29,6 @@ export default function Page() {
   const field = useRef(null);
   const [values, setValues] = useState(EMPTY);
   const [step, setStep] = useState(0);
-  const [noEmail, setNoEmail] = useState(false);
   const [status, setStatus] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState([]);
@@ -70,18 +69,11 @@ export default function Page() {
   function next(event) {
     event.preventDefault();
     if (submitting) return;
-    const problem = validateStep(current.id, cleanPayload(values), { noEmail });
+    const problem = validateStep(current.id, cleanPayload(values));
     if (problem) return setStatus({ ok:false, message:problem, restart:true });
     setStatus(null);
     if (last) return void handleSubmit(event);
     setStep((now) => Math.min(now + 1, STEPS.length - 1));
-  }
-
-  function skipEmail() {
-    setNoEmail(true);
-    setField('email', '');
-    setStatus(null);
-    setStep((now) => now + 1);
   }
 
   function back() {
@@ -124,7 +116,6 @@ export default function Page() {
       setFiles([]);
       setFileNotes({});
       setStep(0);
-      setNoEmail(false);
       if (portal) {
         setStatus({ ok:true, done:true, portal, message:'Thank you! Opening your customer portal…' });
         window.location.assign(portal);
@@ -203,11 +194,10 @@ export default function Page() {
           </div>}
           <div className="hidden" aria-hidden="true"><label htmlFor="website">Website</label><input id="website" name="website" tabIndex="-1" autoComplete="off" value={values.website} onChange={(e)=>setField('website', e.target.value)} /></div>
 
-          {current.id === 'email' && <button type="button" className="link" onClick={skipEmail} disabled={submitting}>I don’t have email</button>}
           {status && <div className={`status ${status.ok ? 'ok' : 'err'}`} role="status" aria-live="polite"><p>{status.message}</p>{!status.ok&&!status.restart&&<p>{keepOpenText}</p>}</div>}
           <div className="actions">
             {step > 0 && <button type="button" className="back" onClick={back} disabled={submitting}>Back</button>}
-            <button type="submit" disabled={submitting}>{submitting ? 'Submitting…' : last ? (files.length ? `Finish & upload ${files.length} file${files.length === 1 ? '' : 's'}` : 'Finish') : (current.optional && !(current.id === 'phone' && noEmail) && !String(values[current.id] || '').trim() ? 'Skip' : 'Next')}</button>
+            <button type="submit" disabled={submitting}>{submitting ? 'Submitting…' : last ? (files.length ? `Finish & upload ${files.length} file${files.length === 1 ? '' : 's'}` : 'Finish') : (current.optional && !String(values[current.id] || '').trim() ? 'Skip' : 'Next')}</button>
           </div>
         </form>
       </section>

@@ -37,7 +37,7 @@ for(const [label,opts] of [
  ['name',{fields:{name:' '}}],['contact',{fields:{email:'',phone:''}}],['extension',{files:[{...file,name:'art.exe'}]}],['oversize',{files:[{...file,size:26*1024*1024}]}],
  ['too many files',{files:Array.from({length:11},()=>file)}],['combined size',{files:[{...file,size:14*1024*1024},{...file,size:14*1024*1024}]}],['empty file',{files:[{...file,size:0}]}],['long filename',{files:[{...file,name:'a'.repeat(181)+'.pdf'}]}]
 ])test(label+' validation prevents all requests',async()=>{const f=fixture(opts);await f.submit();assert.equal(f.calls.length,0);assert.equal(f.statuses.at(-1).ok,false);});
-test('phone-only works',async()=>{const f=fixture({fields:{email:'',phone:'6045550100'}});await f.submit();assert.equal(f.statuses.at(-1).ok,true);});
+test('phone without email is refused on the form',async()=>{const f=fixture({fields:{email:'',phone:'6045550100'}});await f.submit();assert.equal(f.calls.length,0);assert.match(f.statuses.at(-1).message,/email/);});
 test('busy submission prevents another request',async()=>{const f=fixture({submitting:true});await f.submit();assert.equal(f.calls.length,0);});
 
 test('connection failure retains form, files and submission identity with clear guidance',async()=>{const f=fixture({network:true,files:[file]});await f.submit();assert.match(f.statuses.at(-1).message,/couldn’t confirm/);assert.equal(f.resets.length,0);assert.ok(f.submission.current);});
@@ -45,11 +45,11 @@ test('frontend steps through one question at a time with its own validation',()=
 test('a returned portal token opens that customer portal on the app',async()=>{const token='c'.repeat(64);const f=fixture({result:{ok:true,portal_token:token}});await f.submit();assert.deepEqual(f.opened,['https://app.xfinitymedia.ca/portal#access='+token]);assert.equal(f.statuses.at(-1).portal,f.opened[0]);});
 test('no or malformed portal token falls back to the thank-you message',async()=>{for(const portal_token of [undefined,'x'.repeat(64),'c'.repeat(63)]){const f=fixture({result:{ok:true,portal_token}});await f.submit();assert.equal(f.opened.length,0);assert.equal(f.statuses.at(-1).ok,true);assert.equal(f.statuses.at(-1).portal,undefined);}});
 test('steps: name, email, phone, address, files',()=>{assert.deepEqual(STEPS.map(s=>s.id),['name','email','phone','address','files']);});
-test('step checks: name required, email required unless the customer has none, then phone required',()=>{
+test('step checks: name and email required, phone optional',()=>{
  const p=(o)=>({name:'A',email:null,phone:null,...o});
  assert.match(validateStep('name',p({name:''})),/name/);assert.equal(validateStep('name',p()),null);
- assert.match(validateStep('email',p()),/don’t have email/);assert.equal(validateStep('email',p(),{noEmail:true}),null);
+ assert.match(validateStep('email',p()),/email/);
  assert.match(validateStep('email',p({email:'bad'})),/name@example.com/);assert.equal(validateStep('email',p({email:'a@b.ca'})),null);
- assert.match(validateStep('phone',p()),/phone/);assert.equal(validateStep('phone',p({email:'a@b.ca'})),null);assert.match(validateStep('phone',p({phone:'12'})),/check/);assert.equal(validateStep('phone',p({phone:'604-555-0100'})),null);
+ assert.equal(validateStep('phone',p({email:'a@b.ca'})),null);assert.match(validateStep('phone',p({phone:'12'})),/check/);assert.equal(validateStep('phone',p({phone:'604-555-0100'})),null);
  for(const id of ['address','files'])assert.equal(validateStep(id,p({email:'a@b.ca'})),null);
 });
